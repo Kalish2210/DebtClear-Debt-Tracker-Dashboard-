@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>DebtClear — Debt Tracker Dashboard</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family: 'Segoe UI', sans-serif; background:#0f172a; color:#e2e8f0; min-height:100vh; }
+    header { background:#1e293b; padding:16px 32px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #334155; }
+    header h1 { font-size:22px; font-weight:700; color:#38bdf8; }
+    header span { font-size:13px; color:#94a3b8; }
+    .container { max-width:1100px; margin:0 auto; padding:32px 24px; }
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin-bottom:32px; }
+    .stat-card { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:24px; }
+    .stat-card .label { font-size:12px; color:#94a3b8; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px; }
+    .stat-card .value { font-size:28px; font-weight:700; }
+    .stat-card.red .value { color:#f87171; }
+    .stat-card.green .value { color:#4ade80; }
+    .stat-card.blue .value { color:#38bdf8; }
+    .stat-card.yellow .value { color:#fbbf24; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-bottom:32px; }
+    .card { background:#1e293b; border:1px solid #334155; border-radius:12px; padding:24px; }
+    .card h2 { font-size:16px; font-weight:600; color:#e2e8f0; margin-bottom:20px; }
+    .debt-item { display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid #334155; }
+    .debt-item:last-child { border-bottom:none; }
+    .debt-name { font-size:14px; font-weight:500; }
+    .debt-meta { font-size:12px; color:#94a3b8; margin-top:2px; }
+    .debt-amount { font-size:15px; font-weight:700; color:#f87171; }
+    .progress-bar { height:6px; background:#334155; border-radius:3px; margin-top:6px; }
+    .progress-fill { height:100%; border-radius:3px; background:linear-gradient(90deg,#38bdf8,#818cf8); }
+    .form-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+    input, select { width:100%; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px 12px; color:#e2e8f0; font-size:14px; outline:none; }
+    input:focus, select:focus { border-color:#38bdf8; }
+    button { background:#38bdf8; color:#0f172a; border:none; border-radius:8px; padding:10px 20px; font-weight:700; font-size:14px; cursor:pointer; width:100%; transition:opacity 0.2s; }
+    button:hover { opacity:0.85; }
+    .payment-item { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #334155; font-size:13px; }
+    .payment-item:last-child { border-bottom:none; }
+    .badge { font-size:11px; padding:3px 8px; border-radius:4px; font-weight:600; }
+    .badge.paid { background:rgba(74,222,128,0.1); color:#4ade80; }
+    .badge.pending { background:rgba(251,191,36,0.1); color:#fbbf24; }
+    @media(max-width:700px){ .grid{grid-template-columns:1fr;} .form-row{grid-template-columns:1fr;} }
+  </style>
+</head>
+<body>
+<header>
+  <h1>💳 DebtClear</h1>
+  <span>Personal Debt Paydown Tracker</span>
+</header>
+<div class="container">
+  <div class="stats" id="stats"></div>
+  <div class="grid">
+    <div class="card">
+      <h2>📊 Debt Breakdown</h2>
+      <canvas id="debtChart" height="200"></canvas>
+    </div>
+    <div class="card">
+      <h2>📈 Paydown Progress</h2>
+      <canvas id="progressChart" height="200"></canvas>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h2>💰 Your Debts</h2>
+      <div id="debtList"></div>
+    </div>
+    <div class="card">
+      <h2>➕ Add New Debt</h2>
+      <div class="form-row">
+        <input id="debtName" placeholder="Debt name (e.g. Credit Card)"/>
+        <select id="debtType">
+          <option value="Credit Card">Credit Card</option>
+          <option value="Student Loan">Student Loan</option>
+          <option value="Car Loan">Car Loan</option>
+          <option value="Personal Loan">Personal Loan</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <input id="debtAmount" type="number" placeholder="Total amount (₹)"/>
+        <input id="debtRate" type="number" placeholder="Interest rate (%)"/>
+      </div>
+      <input id="debtPaid" type="number" placeholder="Amount already paid (₹)" style="margin-bottom:12px"/>
+      <button onclick="addDebt()">Add Debt</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>🧾 Recent Payments</h2>
+    <div id="paymentList"></div>
+  </div>
+</div>
+
+<script>
+  let debts = JSON.parse(localStorage.getItem('debts') || '[]');
+  if(debts.length === 0) {
+    debts = [
+      { id:1, name:'HDFC Credit Card', type:'Credit Card', total:85000, paid:32000, rate:36 },
+      { id:2, name:'Education Loan', type:'Student Loan', total:250000, paid:45000, rate:10.5 },
+      { id:3, name:'Personal Loan', type:'Personal Loan', total:50000, paid:28000, rate:14 },
+    ];
+  }
+  let payments = JSON.parse(localStorage.getItem('payments') || '[]');
+  if(payments.length === 0) {
+    payments = [
+      { debt:'HDFC Credit Card', amount:5000, date:'2026-06-28', status:'paid' },
+      { debt:'Education Loan', amount:3500, date:'2026-06-25', status:'paid' },
+      { debt:'Personal Loan', amount:2000, date:'2026-06-20', status:'paid' },
+      { debt:'HDFC Credit Card', amount:5000, date:'2026-07-05', status:'pending' },
+    ];
+  }
+
+  function save() {
+    localStorage.setItem('debts', JSON.stringify(debts));
+    localStorage.setItem('payments', JSON.stringify(payments));
+  }
+
+  function fmt(n) { return '₹' + Number(n).toLocaleString('en-IN'); }
+
+  function render() {
+    const totalDebt = debts.reduce((s,d) => s + d.total, 0);
+    const totalPaid = debts.reduce((s,d) => s + d.paid, 0);
+    const remaining = totalDebt - totalPaid;
+    const avgRate = debts.length ? (debts.reduce((s,d) => s + d.rate, 0) / debts.length).toFixed(1) : 0;
+
+    document.getElementById('stats').innerHTML = `
+      <div class="stat-card red"><div class="label">Total Debt</div><div class="value">${fmt(totalDebt)}</div></div>
+      <div class="stat-card green"><div class="label">Total Paid</div><div class="value">${fmt(totalPaid)}</div></div>
+      <div class="stat-card blue"><div class="label">Remaining</div><div class="value">${fmt(remaining)}</div></div>
+      <div class="stat-card yellow"><div class="label">Avg Interest Rate</div><div class="value">${avgRate}%</div></div>
+    `;
+
+    document.getElementById('debtList').innerHTML = debts.map(d => {
+      const pct = Math.round((d.paid / d.total) * 100);
+      return `<div class="debt-item">
+        <div>
+          <div class="debt-name">${d.name}</div>
+          <div class="debt-meta">${d.type} · ${d.rate}% APR · ${pct}% paid</div>
+          <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+        </div>
+        <div class="debt-amount">${fmt(d.total - d.paid)}</div>
+      </div>`;
+    }).join('');
+
+    document.getElementById('paymentList').innerHTML = payments.slice().reverse().map(p => `
+      <div class="payment-item">
+        <span>${p.debt}</span>
+        <span>${p.date}</span>
+        <span>${fmt(p.amount)}</span>
+        <span class="badge ${p.status}">${p.status}</span>
+      </div>
+    `).join('');
+
+    renderCharts();
+  }
+
+  let pieChart, barChart;
+  function renderCharts() {
+    const ctx1 = document.getElementById('debtChart').getContext('2d');
+    const ctx2 = document.getElementById('progressChart').getContext('2d');
+    if(pieChart) pieChart.destroy();
+    if(barChart) barChart.destroy();
+
+    pieChart = new Chart(ctx1, {
+      type: 'doughnut',
+      data: {
+        labels: debts.map(d => d.name),
+        datasets: [{ data: debts.map(d => d.total - d.paid), backgroundColor: ['#f87171','#fbbf24','#818cf8','#34d399','#38bdf8'] }]
+      },
+      options: { plugins: { legend: { labels: { color:'#94a3b8', font:{ size:11 } } } } }
+    });
+
+    barChart = new Chart(ctx2, {
+      type: 'bar',
+      data: {
+        labels: debts.map(d => d.name.split(' ')[0]),
+        datasets: [
+          { label:'Paid', data: debts.map(d => d.paid), backgroundColor:'#4ade80' },
+          { label:'Remaining', data: debts.map(d => d.total - d.paid), backgroundColor:'#f87171' }
+        ]
+      },
+      options: {
+        scales: { x:{ stacked:true, ticks:{color:'#94a3b8'} }, y:{ stacked:true, ticks:{color:'#94a3b8'} } },
+        plugins: { legend:{ labels:{ color:'#94a3b8' } } }
+      }
+    });
+  }
+
+  function addDebt() {
+    const name = document.getElementById('debtName').value.trim();
+    const type = document.getElementById('debtType').value;
+    const total = parseFloat(document.getElementById('debtAmount').value);
+    const rate = parseFloat(document.getElementById('debtRate').value);
+    const paid = parseFloat(document.getElementById('debtPaid').value) || 0;
+    if(!name || !total || !rate) return alert('Please fill all required fields');
+    debts.push({ id: Date.now(), name, type, total, paid, rate });
+    save(); render();
+    ['debtName','debtAmount','debtRate','debtPaid'].forEach(id => document.getElementById(id).value = '');
+  }
+
+  render();
+</script>
+</body>
+</html>
